@@ -7,6 +7,7 @@ transactional persistence with SQLite, and verifies deletion outcomes.
 
 import re
 from typing import Any, Dict, List, Optional
+from asterline.agents.llm import LLMClient
 from asterline.graph.state import MemoryItem
 from asterline.memory.policy import evaluate_memory_candidate
 from asterline.memory.service import MemoryService
@@ -15,16 +16,99 @@ from asterline.memory.service import MemoryService
 class MemoryManagerAgent:
     """Manages user-specific long-term memory operations with strict authorization."""
 
-    def __init__(self, memory_service: MemoryService):
+    def __init__(
+        self,
+        memory_service: MemoryService,
+        llm_client: Optional[LLMClient] = None,
+    ):
         self.service = memory_service
+        self.llm = llm_client or LLMClient()
 
     def handle_request(
         self,
         user_id: str,
         user_message: str,
+        conversation_history: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Parse user intent regarding long-term memory and execute authorized operation."""
         msg_lower = user_message.lower().strip()
+
+        # ---------------------------------------------------------------------
+        # 0. Active Conversation History Recall / Summarization
+        # ---------------------------------------------------------------------
+        is_chat_history_inquiry = any(
+            phrase in msg_lower
+            for phrase in (
+                "what we are discussing",
+                "what we were discussing",
+                "what did we discuss",
+                "what have we discussed",
+                "what are we talking about",
+                "what did we talk about",
+                "what have we talked about",
+                "what did i ask",
+                "what did you say",
+                "discussing till now",
+                "discussed till now",
+                "discussing so far",
+                "discussed so far",
+                "talked about so far",
+                "our discussion",
+                "our conversation",
+                "summarize our chat",
+                "summarize our conversation",
+                "summarize what we discussed",
+                "previous question",
+                "last question",
+            )
+        ) or (
+            ("remember" in msg_lower or "know" in msg_lower)
+            and any(w in msg_lower for w in ("discussing", "discussed", "talking about", "talked about", "till now", "so far", "conversation", "chat", "earlier", "topic"))
+        )
+
+        if is_chat_history_inquiry:
+            recent_turns = [m for m in (conversation_history or []) if m.get("content")]
+            if not recent_turns:
+                return {
+                    "response": "This is the start of a new investigation, so we haven't discussed any topics yet in this session. What would you like to explore?",
+                    "operation": "RECALL_CONVERSATION_EMPTY",
+                    "status": "COMPLETED",
+                }
+
+            history_lines = []
+            for t in recent_turns[-8:]:
+                role = "User" if t.get("role") == "user" else "Assistant"
+                history_lines.append(f"{role}: {t.get('content', '')}")
+            history_text = "\n".join(history_lines)
+
+            prompt = (
+                f"The user asks: \"{user_message}\"\n\n"
+                f"Here is the chronological conversation history of this active chat session:\n"
+                f"{history_text}\n\n"
+                "Respond directly to the user by summarizing what was discussed in this conversation so far. "
+                "Ensure your reply is clear, easy to understand, and well-structured with bullet points covering the topics, questions, incidents, and findings discussed."
+            )
+            system_prompt = (
+                "You are the Asterline Labs Research Assistant.\n"
+                "Provide a clear, easy-to-understand, and well-structured response that accurately recalls the ongoing conversation history for the user."
+            )
+            try:
+                summary = self.llm.generate(prompt=prompt, system_prompt=system_prompt)
+            except Exception:
+                user_questions = [t["content"] for t in recent_turns if t.get("role") == "user"]
+                summary = "In our discussion so far, we have covered:\n" + "\n".join(f"- {q}" for q in user_questions[-4:])
+
+            # Also mention durable stored preferences if active
+            active_memories = self.service.list_user_memories(user_id)
+            if active_memories:
+                mem_str = "\n".join(f"- [{m.category}] {m.content}" for m in active_memories)
+                summary += f"\n\nAdditionally, your remembered profile context contains:\n{mem_str}"
+
+            return {
+                "response": summary,
+                "operation": "RECALL_CONVERSATION_HISTORY",
+                "status": "COMPLETED",
+            }
 
         # ---------------------------------------------------------------------
         # 1. Forget / Delete Memory Request

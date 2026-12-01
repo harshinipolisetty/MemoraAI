@@ -102,7 +102,7 @@ class LLMClient:
     def generate(
         self,
         prompt: str,
-        system_prompt: str = "You are Asterline Labs Research Assistant. Answer strictly from retrieved evidence.",
+        system_prompt: str = "You are the Asterline Labs Research Assistant. Answer clearly, accurately, and in an easy-to-understand structured manner based strictly on retrieved evidence.",
         max_tokens: Optional[int] = None,
     ) -> str:
         """Generate text response using configured provider or mock synthesizer."""
@@ -112,7 +112,7 @@ class LLMClient:
     def generate_with_metadata(
         self,
         prompt: str,
-        system_prompt: str = "You are Asterline Labs Research Assistant. Answer strictly from retrieved evidence.",
+        system_prompt: str = "You are the Asterline Labs Research Assistant. Answer clearly, accurately, and in an easy-to-understand structured manner based strictly on retrieved evidence.",
         max_tokens: Optional[int] = None,
     ) -> LLMResponse:
         """Generate response with explicit fallback tracking and provider error metadata."""

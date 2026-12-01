@@ -41,7 +41,7 @@ class WorkflowBuilder:
         # Agents
         self.doc_agent = DocumentationAgent(self.retriever, self.llm)
         self.invest_agent = InvestigationAgent(self.retriever, self.llm)
-        self.mem_agent = MemoryManagerAgent(self.memory_service)
+        self.mem_agent = MemoryManagerAgent(self.memory_service, llm_client=self.llm)
         self.verification_agent = VerificationAgent()
 
     # -------------------------------------------------------------------------
@@ -67,9 +67,24 @@ class WorkflowBuilder:
             raw_mems = self.memory_service.list_user_memories(uid)
             active_memories = [m.model_dump() for m in raw_mems]
 
+        # Load conversation history for the active thread if not already provided
+        conv_history = state.get("conversation_history", [])
+        if not conv_history and cid and uid:
+            raw_msgs = self.memory_service.get_conversation_messages(cid, uid)
+            conv_history = [
+                {
+                    "role": m.role,
+                    "content": m.content,
+                    "created_at": m.created_at,
+                    "route_taken": m.route_taken,
+                }
+                for m in raw_msgs
+            ]
+
         return {
             "user_message": result.sanitized_message,
             "active_user_memories": active_memories,
+            "conversation_history": conv_history,
             "retry_count": state.get("retry_count", 0),
         }
 
@@ -125,6 +140,7 @@ class WorkflowBuilder:
         result = self.mem_agent.handle_request(
             user_id=state["user_id"],
             user_message=state["user_message"],
+            conversation_history=state.get("conversation_history"),
         )
         return {
             "draft_response": result["response"],
@@ -151,6 +167,7 @@ class WorkflowBuilder:
             user_memories=state.get("active_user_memories"),
             feedback=feedback,
             existing_chunks=existing_chunks,
+            conversation_history=state.get("conversation_history"),
         )
         return {
             "draft_response": res["draft_response"],
@@ -176,6 +193,7 @@ class WorkflowBuilder:
             user_memories=state.get("active_user_memories"),
             feedback=feedback,
             existing_chunks=existing_chunks,
+            conversation_history=state.get("conversation_history"),
         )
         return {
             "draft_response": res["draft_response"],

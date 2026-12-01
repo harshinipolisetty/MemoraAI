@@ -455,6 +455,15 @@ def main() -> None:
                                     "user_message": clean_prompt,
                                     "user_id": current_user_id,
                                     "conversation_id": current_conv_id,
+                                    "conversation_history": [
+                                        {
+                                            "role": m.role,
+                                            "content": m.content,
+                                            "created_at": m.created_at,
+                                            "route_taken": m.route_taken,
+                                        }
+                                        for m in messages
+                                    ],
                                 }
                                 result = workflow.invoke(
                                     state_input,

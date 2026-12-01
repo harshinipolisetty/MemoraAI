@@ -34,13 +34,21 @@ class InvestigationAgent:
         user_memories: Optional[List[Dict[str, Any]]] = None,
         feedback: Optional[str] = None,
         existing_chunks: Optional[List[RetrievedChunk]] = None,
+        conversation_history: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Execute deep investigation across multiple documents with conflict resolution."""
         # 1. Retrieve candidate chunks with a wider Top-K for multi-document synthesis or reuse preserved evidence
         if existing_chunks is not None:
             retrieved = existing_chunks
         else:
-            retrieved = self.retriever.hybrid_search(query, top_k=6)
+            search_query = query
+            if conversation_history:
+                prev_user_queries = [t["content"] for t in conversation_history if t.get("role") == "user" and t.get("content")]
+                if prev_user_queries and (len(query.split()) <= 6 or any(w in query.lower().split() for w in ("it", "that", "this", "incident", "patch", "why", "how", "what"))):
+                    last_q = prev_user_queries[-1]
+                    search_query = f"{query} {last_q}"
+
+            retrieved = self.retriever.hybrid_search(search_query, top_k=6)
 
         if not retrieved:
             return {
@@ -76,20 +84,37 @@ class InvestigationAgent:
         if feedback:
             revision_str = f"\nVERIFIER FEEDBACK FROM PREVIOUS ATTEMPT (Please fix):\n{feedback}\n"
 
+        history_str = ""
+        if conversation_history:
+            recent_turns = [m for m in conversation_history if m.get("content")]
+            if recent_turns:
+                formatted_turns = []
+                for t in recent_turns[-4:]:
+                    role = "User" if t.get("role") == "user" else "Assistant"
+                    formatted_turns.append(f"{role}: {t.get('content', '')}")
+                history_str = "\nPrior Discussion in Active Chat:\n" + "\n".join(formatted_turns)
+
         system_prompt = (
             "You are the Investigation Research Agent for Asterline Labs.\n"
-            "Synthesize a thorough, multi-document investigation report grounded strictly in the provided evidence.\n"
-            "Rules:\n"
+            "Your objective is to synthesize a thorough, clear, and easy-to-understand investigation report grounded strictly in the provided evidence.\n\n"
+            "Guidelines for Clarity & Understanding:\n"
+            "- Begin with a clear, high-level executive summary of the investigation findings before diving into technical details.\n"
+            "- Organize complex multi-document findings into intuitive sections (e.g. Incident Overview, Root Cause, Timeline, Resolution/Patch, and Current Status).\n"
+            "- Explain technical errors, query ordering changes, and system mechanisms in clear, accessible language using bullet points or markdown tables where helpful.\n"
+            "- Highlight key dates, version numbers, and affected services in bold for maximum readability.\n\n"
+            "Accuracy & Grounding Rules:\n"
             "1. State factual findings clearly, citing supporting chunk IDs in square brackets (e.g. [incident-12:1] [release-21:2]). When analyzing an incident, always cite the specific incident report chunk (e.g., [incident-12:1]) explaining the root cause and any release chunk documenting the fix.\n"
             "2. Explain chronological timelines, root causes, and version evolutions in detail.\n"
             "3. Explicitly acknowledge superseded policies vs current/controlling policies based on the temporal analysis.\n"
             "4. Acknowledge when a conflict cannot be resolved or an announcement has not occurred.\n"
-            "5. Never invent chunk IDs or unsupported factual claims."
+            "5. Never invent chunk IDs or unsupported factual claims.\n"
+            "6. Take into account the Prior Discussion in Active Chat to resolve follow-up references and maintain coherent context throughout the chat."
         )
 
         user_content = (
             f"Retrieved Investigation Evidence:\n{evidence_block}\n"
             f"{resolution_note}\n"
+            f"{history_str}\n"
             f"{revision_str}\n"
             f"Investigation Query:\n{wrap_user_prompt(query)}"
         )
