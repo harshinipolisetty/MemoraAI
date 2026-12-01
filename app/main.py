@@ -14,10 +14,12 @@ import sys
 from typing import Any, Dict, List, Optional
 import uuid
 
-# Ensure 'src' is in python path
-SRC_DIR = Path(__file__).resolve().parent.parent / "src"
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
+# Ensure project root and 'src' are in python path (required on Streamlit Cloud)
+ROOT_DIR = Path(__file__).resolve().parent.parent
+SRC_DIR = ROOT_DIR / "src"
+for path_dir in (ROOT_DIR, SRC_DIR):
+    if str(path_dir) not in sys.path:
+        sys.path.insert(0, str(path_dir))
 
 import streamlit as st
 
